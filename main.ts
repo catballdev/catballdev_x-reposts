@@ -1,7 +1,17 @@
-import { readFileSync, mkdirSync, writeFileSync, renameSync, unlinkSync, openSync, closeSync } from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, renameSync, unlinkSync, openSync, closeSync, accessSync, fsyncSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
+const BOT_DIR = (() => {
+  if (process.env.MAKEFUN_BOT_DIR) {
+    return process.env.MAKEFUN_BOT_DIR;
+  }
+  try {
+    accessSync('POSTS.json');
+    return process.cwd();
+  } catch {
+    return '/bot';
+  }
+})();
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // Check for --help flag
@@ -113,10 +123,19 @@ const tempPath = join(OUTPUT_DIR, `.POSTS.json.tmp-${process.pid}`);
 
 try {
   writeFileSync(tempPath, rawContent, 'utf8');
+  const fd = openSync(tempPath);
+  try {
+    fsyncSync(fd);
+    closeSync(fd);
+  } catch (err) {
+    try { unlinkSync(tempPath); } catch {
+      // Ignore cleanup errors
+    }
+    process.exit(1);
+  }
   renameSync(tempPath, outputPath);
 } catch (err) {
   console.error(`Error: Cannot write POSTS.json to ${OUTPUT_DIR}: ${(err as Error).message}`);
-  // Clean up temp file if it exists
   try {
     unlinkSync(tempPath);
   } catch {
